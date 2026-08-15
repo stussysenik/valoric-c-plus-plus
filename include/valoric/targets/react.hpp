@@ -166,7 +166,7 @@ public:
             if constexpr (std::is_same_v<T, ActionData::AIncr>) {
                 std::string name = camelCase(v.cell.value);
                 std::string setter = "set" + capitalize(name);
-                return setter + "(" + name + " + 1)";
+                return setter + "(" + name + "+1)";
             } else if constexpr (std::is_same_v<T, ActionData::ASet>) {
                 std::string name = camelCase(v.cell.value);
                 std::string setter = "set" + capitalize(name);
