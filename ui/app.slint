@@ -5,24 +5,22 @@
 // - A canvas area (renders the IR node graph)
 // - A property panel (edits selected node properties)
 // - A toolbar (view toggles, template loader)
-// - A 3D viewport (renders the Three.js scene via OpenGL)
+// - A 3D viewport (renders the geometry scene via OpenGL)
 
 export component AppWindow inherits Window {
-    title: "Valoric — 3D Product Generator";
+    title: "Valoric — Visual Compiler";
     preferred-width: 1280px;
     preferred-height: 800px;
 
-    // The current view mode: 2D canvas, 3D viewport, or code editor
-    in-out property <string> viewMode: "visual";
+    // The current view mode: visual, 3d, or code
+    in-out property <string> view-mode: "visual";
     in-out property <string> status: "Ready";
 
     // The IR document (serialized as JSON string)
-    in-out property <string> irDocument: "";
+    in-out property <string> ir-document: "";
 
     callback load-template(string);
     callback generate(string);
-    callback connect-blender();
-    callback export-gltf();
 
     VerticalLayout {
         // Toolbar
@@ -32,82 +30,70 @@ export component AppWindow inherits Window {
             spacing: 8px;
 
             Text { text: "Valoric"; font-weight: 700; font-size: 16px; }
-            Text { text: "|"; color: #ccc; }
+            Text { text: "|"; color: #cccccc; }
 
             // View mode toggles
-            button-view := TouchArea {
-                child: Rectangle {
-                    background: root.viewMode == "visual" ? #edf5ff : transparent;
-                    border-radius: 4px;
-                    Text { text: "Visual"; color: root.viewMode == "visual" ? #0d82f5 : #575757; }
-                }
+            TouchArea {
                 width: 60px;
                 height: 32px;
-                clicked => { root.viewMode = "visual"; }
+                clicked => { root.view-mode = "visual"; }
+
+                Rectangle {
+                    background: root.view-mode == "visual" ? #edf5ff : transparent;
+                    border-radius: 4px;
+                    Text { text: "Visual"; color: root.view-mode == "visual" ? #0d82f5 : #575757; }
+                }
             }
 
-            button-3d := TouchArea {
-                child: Rectangle {
-                    background: root.viewMode == "3d" ? #edf5ff : transparent;
-                    border-radius: 4px;
-                    Text { text: "3D"; color: root.viewMode == "3d" ? #0d82f5 : #575757; }
-                }
+            TouchArea {
                 width: 60px;
                 height: 32px;
-                clicked => { root.viewMode = "3d"; }
+                clicked => { root.view-mode = "3d"; }
+
+                Rectangle {
+                    background: root.view-mode == "3d" ? #edf5ff : transparent;
+                    border-radius: 4px;
+                    Text { text: "3D"; color: root.view-mode == "3d" ? #0d82f5 : #575757; }
+                }
             }
 
-            Text { text: "|"; color: #ccc; }
+            Text { text: "|"; color: #cccccc; }
 
             // Template buttons
             TouchArea {
-                child: Rectangle {
-                    background: transparent;
-                    border-radius: 4px;
-                    Text { text: "Counter"; }
-                }
                 width: 70px;
                 height: 32px;
                 clicked => { root.load-template("counter"); }
+
+                Rectangle {
+                    border-radius: 4px;
+                    Text { text: "Counter"; }
+                }
             }
 
             TouchArea {
-                child: Rectangle {
-                    background: transparent;
-                    border-radius: 4px;
-                    Text { text: "Surface"; }
-                }
                 width: 70px;
                 height: 32px;
-                clicked => { root.load-template("surface"); }
-            }
+                clicked => { root.load-template("todo"); }
 
-            Text { text: "|"; color: #ccc; }
-
-            // Blender connection
-            TouchArea {
-                child: Rectangle {
-                    background: transparent;
+                Rectangle {
                     border-radius: 4px;
-                    Text { text: "Connect Blender"; }
+                    Text { text: "Todo"; }
                 }
-                width: 120px;
-                height: 32px;
-                clicked => { root.connect-blender(); }
             }
 
             TouchArea {
-                child: Rectangle {
-                    background: transparent;
-                    border-radius: 4px;
-                    Text { text: "Export glTF"; }
-                }
-                width: 90px;
+                width: 70px;
                 height: 32px;
-                clicked => { root.export-gltf(); }
+                clicked => { root.load-template("form"); }
+
+                Rectangle {
+                    border-radius: 4px;
+                    Text { text: "Form"; }
+                }
             }
 
-            Text { text: "|"; color: #ccc; horizontal-stretch: 1; }
+            Text { text: "|"; color: #cccccc; horizontal-stretch: 1; }
 
             // Status
             Text { text: root.status; color: #8c8c8c; font-size: 12px; }
@@ -119,11 +105,10 @@ export component AppWindow inherits Window {
 
             // Canvas / 3D viewport
             Rectangle {
-                background: root.viewMode == "3d" ? #1a1a1a : #f5f5f5;
-                border-root: 1px solid #e0e0e0;
+                background: root.view-mode == "3d" ? #1a1a1a : #f5f5f5;
+                border-width: 1px;
+                border-color: #e0e0e0;
 
-                // In 3D mode, this embeds an OpenGL viewport (rendered by Three.js).
-                // In 2D mode, this renders the IR node graph via Skia.
                 @children
             }
 
@@ -131,7 +116,8 @@ export component AppWindow inherits Window {
             Rectangle {
                 width: 280px;
                 background: #ffffff;
-                border-left: 1px solid #e0e0e0;
+                border-width: 1px;
+                border-color: #e0e0e0;
 
                 VerticalLayout {
                     padding: 16px;
@@ -139,9 +125,6 @@ export component AppWindow inherits Window {
 
                     Text { text: "Properties"; font-weight: 600; font-size: 14px; }
                     Text { text: "Select a node to edit its properties."; color: #8c8c8c; font-size: 12px; }
-
-                    // Dynamic property fields would be generated here
-                    // based on the selected node type.
                 }
             }
         }
