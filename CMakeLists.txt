@@ -30,6 +30,10 @@ add_executable(test_canonical tests/test_canonical.cpp)
 target_link_libraries(test_canonical PRIVATE valoric)
 add_test(NAME test_canonical COMMAND test_canonical)
 
+add_executable(test_emit tests/test_emit.cpp)
+target_link_libraries(test_emit PRIVATE valoric)
+add_test(NAME test_emit COMMAND test_emit)
+
 # Slint GUI (optional — requires Slint to be installed)
 # When Slint is available, this builds the desktop app with the .slint UI.
 # When it's not, the rest of the build still works.

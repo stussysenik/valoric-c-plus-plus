@@ -438,17 +438,19 @@ struct App {
 // Constants
 // ---------------------------------------------------------------------------
 
-// <limits.h> leaks INT_MAX/INT_MIN macros; undef before defining our constants.
-#ifdef INT_MAX
+// <limits.h> may leak INT_MAX/INT_MIN macros. We define our own namespaced
+// constants and use #pragma push_macro/pop_macro to keep the macros intact
+// for downstream includes (e.g. <sstream> uses INT_MAX).
+#pragma push_macro("INT_MAX")
+#pragma push_macro("INT_MIN")
 #undef INT_MAX
-#endif
-#ifdef INT_MIN
 #undef INT_MIN
-#endif
 inline constexpr int64_t INT_MAX = 2'147'483'647;
 inline constexpr int64_t INT_MIN = -2'147'483'648;
 inline constexpr size_t MAX_DEPTH = 4;
 inline constexpr size_t MAX_EXPR = 8;
+#pragma pop_macro("INT_MAX")
+#pragma pop_macro("INT_MIN")
 
 // ---------------------------------------------------------------------------
 // Integer saturation. Arithmetic is done in double and clamped to the i32 range
