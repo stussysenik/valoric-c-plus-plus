@@ -1,0 +1,43 @@
+schema: spec-driven
+
+context: |
+  Valoric C++ — a faithful C++20 port of the Valoric kernel
+  (`valoric-pure-rust/`). It owns the typed IR, the pure evaluator,
+  byte-stable canonical serialization, the closed design-token algebra,
+  the append-only ledger, and the target-agnostic emit pipeline with
+  multi-platform generation from day one.
+
+  SOURCE OF TRUTH: the Rust kernel at `~/Desktop/valoric-pure-rust/`
+  is the proven reference. Every type, function, and invariant in this C++
+  port maps to a Rust equivalent. Behavior parity against the Rust kernel
+  is the primary gate.
+
+  Language: C++20. The core is dependency-free: no Qt, no Boost, no
+  framework. Those are shells that *consume* this library.
+
+  Semantic release goal: v0.1.0 — the headless compiler. Core IR,
+  canonical serialization, pure evaluator, scale algebra, emit seam,
+  HTML + React targets, generation pipeline, CLI shell, and a test
+  suite proving behavior parity with the Rust reference.
+
+roles:
+  - This session authors specs AND implements — the user has promoted
+    the C++ kernel to active build status.
+  - Every change traces: proposal -> spec -> task -> gate -> artifact.
+  - Frequent local commits; the remote receives work on user review.
+
+rules:
+  proposal:
+    - Include a "Non-goals" section
+    - One subsystem per change — decompose rather than bundle
+  specs:
+    - Define public interfaces as closed algebraic types
+      (std::variant, std::optional, strong newtypes) so illegal
+      states are unrepresentable by construction.
+    - Every requirement testable; no TBDs.
+    - Behavior parity against the Rust kernel gates where applicable.
+    - Serialization changes require canonical byte-stable form and
+      round-trip tests.
+  tasks:
+    - Small, independently verifiable steps sized to one burst.
+    - Commit at each verified step.
