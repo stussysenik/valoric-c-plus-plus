@@ -1,16 +1,14 @@
 // emit.hpp — the emit seam. The Target abstract class + the exhaustive walk.
 //
 // This is the architectural heart of the multi-platform claim. A Target is one
-// output format (HTML, React, SwiftUI, Flutter, ...). It declares one virtual
-// method per NodeKind variant (9) and one per ActionData variant (7). The walk
-// emit_app() visits every node and action in the IR and dispatches to the
-// Target. Adding a NodeKind variant breaks every Target at compile time — the
-// walk is exhaustive by construction, never by convention.
+// output format (HTML, React, SwiftUI, Flutter, ...). Container nodes have an
+// enter/leave pair (emitted before and after their children); leaf nodes have
+// a single emit method. The walk emit_node() visits every node in the IR and
+// dispatches to the Target. Adding a NodeKind variant breaks every Target at
+// compile time — the walk is exhaustive by construction.
 //
 // A Target does NOT own the walk. It only answers "given this node, emit this
-// fragment." The walk (emit_app) owns the traversal order, the indentation,
-// the child recursion. This keeps each Target small: just the spelling rules
-// for one format.
+// fragment." The walk owns traversal order, indentation, child recursion.
 
 #pragma once
 
@@ -27,8 +25,7 @@
 namespace valoric {
 
 // ---------------------------------------------------------------------------
-// Emission context — the shared read-only state a Target consults during the
-// walk. The evaluator, the cell map, the indentation level, the parent chain.
+// Emission context — shared read-only state a Target consults during the walk.
 // ---------------------------------------------------------------------------
 
 struct EmitContext {
@@ -38,12 +35,11 @@ struct EmitContext {
 };
 
 // ---------------------------------------------------------------------------
-// Target — one output format. Subclass and override. The walk calls these in
-// document order; each returns a fragment. The default implementations emit a
-// comment so a missing override is visible, not silent.
+// Target — one output format. Subclass and override.
 //
-// The methods are non-const so a Target may carry a buffer, symbol table, or
-// target-specific accumulator across the walk. The walk itself is re-entrant.
+// Containers: enter_* before children, leave_* after children.
+// Leaves:     emit_* once.
+// Action:     emit_action returns a target-specific action binding string.
 // ---------------------------------------------------------------------------
 
 class Target {
@@ -51,105 +47,114 @@ public:
     virtual ~Target() = default;
 
     // --- Document ---
-    virtual void emit_document(const EmitContext& ctx) {}
-    virtual void emit_document_end() {}
+    virtual void begin_document(const EmitContext& ctx) {}
+    virtual void end_document() {}
 
-    // --- NodeKind variants (9) ---
-    virtual void emit_stack(const EmitContext& ctx, const Node& node,
-                            const NodeKind::NStack& stack) {
-        emit_comment("stack (unimplemented)");
-    }
+    // --- Container NodeKind variants (enter/leave pairs) ---
+    virtual void enter_stack(const EmitContext& ctx, const Node& node,
+                             const NodeKind::NStack& stack) {}
+    virtual void leave_stack(const EmitContext& ctx, const Node& node,
+                             const NodeKind::NStack& stack) {}
+
+    virtual void enter_each(const EmitContext& ctx, const Node& node,
+                            const NodeKind::NEach& each) {}
+    virtual void leave_each(const EmitContext& ctx, const Node& node,
+                            const NodeKind::NEach& each) {}
+
+    virtual void enter_grid(const EmitContext& ctx, const Node& node,
+                            const NodeKind::NGrid& grid) {}
+    virtual void leave_grid(const EmitContext& ctx, const Node& node,
+                            const NodeKind::NGrid& grid) {}
+
+    virtual void enter_screen(const EmitContext& ctx, const Node& node,
+                              const NodeKind::NScreen& screen) {}
+    virtual void leave_screen(const EmitContext& ctx, const Node& node,
+                              const NodeKind::NScreen& screen) {}
+
+    // --- Leaf NodeKind variants (single emit) ---
     virtual void emit_text(const EmitContext& ctx, const Node& node,
-                           const NodeKind::NText& text) {
-        emit_comment("text (unimplemented)");
-    }
+                           const NodeKind::NText& text) {}
     virtual void emit_button(const EmitContext& ctx, const Node& node,
-                             const NodeKind::NButton& button) {
-        emit_comment("button (unimplemented)");
-    }
+                             const NodeKind::NButton& button) {}
     virtual void emit_input(const EmitContext& ctx, const Node& node,
-                            const NodeKind::NInput& input) {
-        emit_comment("input (unimplemented)");
-    }
-    virtual void emit_each(const EmitContext& ctx, const Node& node,
-                           const NodeKind::NEach& each) {
-        emit_comment("each (unimplemented)");
-    }
+                            const NodeKind::NInput& input) {}
     virtual void emit_img(const EmitContext& ctx, const Node& node,
-                          const NodeKind::NImg& img) {
-        emit_comment("img (unimplemented)");
-    }
-    virtual void emit_grid(const EmitContext& ctx, const Node& node,
-                           const NodeKind::NGrid& grid) {
-        emit_comment("grid (unimplemented)");
-    }
-    virtual void emit_screen(const EmitContext& ctx, const Node& node,
-                             const NodeKind::NScreen& screen) {
-        emit_comment("screen (unimplemented)");
-    }
+                          const NodeKind::NImg& img) {}
     virtual void emit_checkout(const EmitContext& ctx, const Node& node,
-                               const NodeKind::NCheckout& checkout) {
-        emit_comment("checkout (unimplemented)");
-    }
+                               const NodeKind::NCheckout& checkout) {}
 
-    // --- ActionData variants (7) ---
+    // --- ActionData (returns a target-specific binding, e.g. onclick=""") ---
     virtual std::string emit_action(const EmitContext& ctx, const ActionData& action) {
-        return "/* action (unimplemented) */";
+        return "/* action */";
     }
 
-    // --- Utilities available to subclasses ---
-    virtual void emit_comment(const std::string& msg) {}
+    // --- Utilities ---
     virtual std::string indent_str(const EmitContext& ctx) {
         return std::string(ctx.indent * 2, ' ');
     }
 };
 
 // ---------------------------------------------------------------------------
-// The walk. Exhaustive over NodeKind and ActionData by construction — the
-// std::visit on a closed variant is a compile error if a case is missing.
+// The walk. Exhaustive over NodeKind by construction. enter/leave wrap the
+// recursion for container nodes; leaves are a single call.
 // ---------------------------------------------------------------------------
 
 inline void emit_node(Target& target, const EmitContext& ctx, const Node& node) {
-    // Dispatch on the node kind.
     std::visit([&](const auto& kind) {
         using T = std::decay_t<decltype(kind)>;
-        if constexpr (std::is_same_v<T, NodeKind::NStack>)    target.emit_stack(ctx, node, kind);
-        else if constexpr (std::is_same_v<T, NodeKind::NText>)    target.emit_text(ctx, node, kind);
-        else if constexpr (std::is_same_v<T, NodeKind::NButton>)  target.emit_button(ctx, node, kind);
-        else if constexpr (std::is_same_v<T, NodeKind::NInput>)   target.emit_input(ctx, node, kind);
-        else if constexpr (std::is_same_v<T, NodeKind::NEach>)    target.emit_each(ctx, node, kind);
-        else if constexpr (std::is_same_v<T, NodeKind::NImg>)     target.emit_img(ctx, node, kind);
-        else if constexpr (std::is_same_v<T, NodeKind::NGrid>)    target.emit_grid(ctx, node, kind);
-        else if constexpr (std::is_same_v<T, NodeKind::NScreen>)  target.emit_screen(ctx, node, kind);
-        else if constexpr (std::is_same_v<T, NodeKind::NCheckout>)target.emit_checkout(ctx, node, kind);
-    }, node.kind.data);
-
-    // Recurse into child entries of container kinds.
-    auto recurse_children = [&](const std::vector<ChildEntry>& children) {
-        for (const auto& child : children) {
-            Node child_node{child.id, child.kind ? *child.kind : NodeKind(), child.style, child.role};
-            EmitContext child_ctx{ctx.app, ctx.cells, ctx.indent + 1};
-            emit_node(target, child_ctx, child_node);
+        if constexpr (std::is_same_v<T, NodeKind::NStack>) {
+            target.enter_stack(ctx, node, kind);
+            for (const auto& child : kind.children) {
+                Node child_node{child.id, child.kind ? *child.kind : NodeKind(), child.style, child.role};
+                EmitContext child_ctx{ctx.app, ctx.cells, ctx.indent + 1};
+                emit_node(target, child_ctx, child_node);
+            }
+            target.leave_stack(ctx, node, kind);
+        } else if constexpr (std::is_same_v<T, NodeKind::NEach>) {
+            target.enter_each(ctx, node, kind);
+            for (const auto& child : kind.children) {
+                Node child_node{child.id, child.kind ? *child.kind : NodeKind(), child.style, child.role};
+                EmitContext child_ctx{ctx.app, ctx.cells, ctx.indent + 1};
+                emit_node(target, child_ctx, child_node);
+            }
+            target.leave_each(ctx, node, kind);
+        } else if constexpr (std::is_same_v<T, NodeKind::NGrid>) {
+            target.enter_grid(ctx, node, kind);
+            for (const auto& child : kind.children) {
+                Node child_node{child.id, child.kind ? *child.kind : NodeKind(), child.style, child.role};
+                EmitContext child_ctx{ctx.app, ctx.cells, ctx.indent + 1};
+                emit_node(target, child_ctx, child_node);
+            }
+            target.leave_grid(ctx, node, kind);
+        } else if constexpr (std::is_same_v<T, NodeKind::NScreen>) {
+            target.enter_screen(ctx, node, kind);
+            for (const auto& child : kind.children) {
+                Node child_node{child.id, child.kind ? *child.kind : NodeKind(), child.style, child.role};
+                EmitContext child_ctx{ctx.app, ctx.cells, ctx.indent + 1};
+                emit_node(target, child_ctx, child_node);
+            }
+            target.leave_screen(ctx, node, kind);
+        } else if constexpr (std::is_same_v<T, NodeKind::NText>) {
+            target.emit_text(ctx, node, kind);
+        } else if constexpr (std::is_same_v<T, NodeKind::NButton>) {
+            target.emit_button(ctx, node, kind);
+        } else if constexpr (std::is_same_v<T, NodeKind::NInput>) {
+            target.emit_input(ctx, node, kind);
+        } else if constexpr (std::is_same_v<T, NodeKind::NImg>) {
+            target.emit_img(ctx, node, kind);
+        } else if constexpr (std::is_same_v<T, NodeKind::NCheckout>) {
+            target.emit_checkout(ctx, node, kind);
         }
-    };
-    if (auto* stack = std::get_if<NodeKind::NStack>(&node.kind.data))
-        recurse_children(stack->children);
-    else if (auto* each = std::get_if<NodeKind::NEach>(&node.kind.data))
-        recurse_children(each->children);
-    else if (auto* grid = std::get_if<NodeKind::NGrid>(&node.kind.data))
-        recurse_children(grid->children);
-    else if (auto* screen = std::get_if<NodeKind::NScreen>(&node.kind.data))
-        recurse_children(screen->children);
+    }, node.kind.data);
 }
 
 inline void emit_app(Target& target, const EmitContext& ctx) {
-    target.emit_document(ctx);
+    target.begin_document(ctx);
     emit_node(target, ctx, ctx.app.root);
-    target.emit_document_end();
+    target.end_document();
 }
 
-// Convenience: run the walk and return nothing (a Target collects its own
-// output, e.g. into a stringstream member).
+// Convenience: build the cell map from the App and walk.
 inline void emit_app(Target& target, const App& app) {
     std::unordered_map<CellId, Val> cells;
     for (const auto& c : app.cells) if (c.init) cells[c.id] = *c.init;
@@ -159,8 +164,9 @@ inline void emit_app(Target& target, const App& app) {
 
 // ---------------------------------------------------------------------------
 // StringTarget — a base class for targets that accumulate into a std::string.
-// Subclass this for HTML, React, etc. It gives you a buffer, write(), and
-// str(). It does NOT give you the node methods — those are format-specific.
+// Subclass this for HTML, React, etc. It gives you a buffer, write(),
+// writeln(), and str(). It does NOT give you the node methods — those are
+// format-specific.
 // ---------------------------------------------------------------------------
 
 class StringTarget : public Target {
@@ -169,7 +175,6 @@ public:
 
     void write(const std::string& s) { buffer_ << s; }
     void writeln(const std::string& s) { buffer_ << s << '\n'; }
-    void emit_comment(const std::string& msg) override { write("/* " + msg + " */"); }
     std::string str() const { return buffer_.str(); }
 
 protected:

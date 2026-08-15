@@ -19,14 +19,14 @@ class ProbeTarget : public Target {
 public:
     std::set<std::string> seen;
 
-    void emit_stack(const EmitContext&, const Node&, const NodeKind::NStack&) override { seen.insert("stack"); }
+    void enter_stack(const EmitContext&, const Node&, const NodeKind::NStack&) override { seen.insert("stack"); }
+    void enter_each(const EmitContext&, const Node&, const NodeKind::NEach&) override { seen.insert("each"); }
+    void enter_grid(const EmitContext&, const Node&, const NodeKind::NGrid&) override { seen.insert("grid"); }
+    void enter_screen(const EmitContext&, const Node&, const NodeKind::NScreen&) override { seen.insert("screen"); }
     void emit_text(const EmitContext&, const Node&, const NodeKind::NText&) override { seen.insert("text"); }
     void emit_button(const EmitContext&, const Node&, const NodeKind::NButton&) override { seen.insert("button"); }
     void emit_input(const EmitContext&, const Node&, const NodeKind::NInput&) override { seen.insert("input"); }
-    void emit_each(const EmitContext&, const Node&, const NodeKind::NEach&) override { seen.insert("each"); }
     void emit_img(const EmitContext&, const Node&, const NodeKind::NImg&) override { seen.insert("img"); }
-    void emit_grid(const EmitContext&, const Node&, const NodeKind::NGrid&) override { seen.insert("grid"); }
-    void emit_screen(const EmitContext&, const Node&, const NodeKind::NScreen&) override { seen.insert("screen"); }
     void emit_checkout(const EmitContext&, const Node&, const NodeKind::NCheckout&) override { seen.insert("checkout"); }
 };
 
@@ -97,19 +97,22 @@ void walk_visits_every_kind() {
 
 void walk_respects_child_nesting() {
     // A stack with a text child: both should be visited.
-    ChildEntry inner{NodeId{"inner"}, "0", nullptr, Style{}, Role::RNone, std::nullopt, std::nullopt, std::nullopt, std::nullopt};
-    App app;
-    app.version = 0;
-    app.root = Node{NodeId{"root"},
-                    NodeKind(NodeKind::NStack{Dir::DH, SpaceRank::Within, {inner}}),
-                    Style{}, Role::RBody};
+    DocWithStorage d;
+    d.storage.reserve(4);
+    auto alloc = [&](NodeKind k) -> NodeKind* {
+        d.storage.push_back(std::move(k));
+        return &d.storage.back();
+    };
+    ChildEntry inner{NodeId{"inner"}, "0", alloc(NodeKind(NodeKind::NText{"hi"})), Style{}, Role::RBody, std::nullopt, std::nullopt, std::nullopt, std::nullopt};
+    d.app.version = 0;
+    d.app.root = Node{NodeId{"root"},
+                      NodeKind(NodeKind::NStack{Dir::DH, SpaceRank::Within, {inner}}),
+                      Style{}, Role::RBody};
 
     ProbeTarget probe;
-    emit_app(probe, app);
+    emit_app(probe, d.app);
     CHECK(probe.seen.count("stack"));
-    // inner.kind is null → emits a default NodeKind (which is NStack now).
-    // Either way, the walk recursed into the child.
-    CHECK(probe.seen.size() >= 1);
+    CHECK(probe.seen.count("text"));
 }
 
 int main() {
