@@ -432,6 +432,7 @@ struct App {
     std::vector<EdgeData> edges;
     Node root;
     std::optional<CellId> clock; // time is a value, never a service
+    std::vector<NodeKind> child_kinds; // owns ChildEntry.kind pointers
 };
 
 // ---------------------------------------------------------------------------

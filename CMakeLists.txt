@@ -38,6 +38,10 @@ add_executable(test_html tests/test_html.cpp)
 target_link_libraries(test_html PRIVATE valoric)
 add_test(NAME test_html COMMAND test_html)
 
+add_executable(test_gen tests/test_gen.cpp)
+target_link_libraries(test_gen PRIVATE valoric)
+add_test(NAME test_gen COMMAND test_gen)
+
 # Slint GUI (optional — requires Slint to be installed)
 # When Slint is available, this builds the desktop app with the .slint UI.
 # When it's not, the rest of the build still works.
