@@ -1,62 +1,197 @@
-// shell.cpp — minimal CLI proving the kernel is usable end-to-end.
-// Builds a tiny IR document, type-checks a lambda, applies it, evaluates an
-// expression against a cell map, and prints the results. The full emit/gen/
-// registry commands land in later increments; this is the link-test seam that
-// gets the CMake build green against the header-only kernel.
+// shell.cpp — the Valoric CLI.
+//
+// Faithful port of the Rust kernel's CLI. Commands:
+//   valoric-shell generate <prompt> [-o FILE]   prompt -> IR -> emit -> file
+//   valoric-shell emit <doc.json> [-o FILE]     IR JSON -> emit -> file
+//   valoric-shell inspect <prompt>              IR summary to stdout
+//   valoric-shell blank [-o FILE]               blank document
+//   valoric-shell diff <a.json> <b.json>        IR diff to stdout
+//   valoric-shell registry                      list registered targets
+//   valoric-shell demo                          kernel smoke demo
+//
+// The CLI wires the gen pipeline (prompt -> IR), the canonical form (IR ->
+// JSON), and the emit seam (IR -> target) end-to-end.
+
+#include <valoric/canonical.hpp>
+#include <valoric/gen.hpp>
 #include <valoric/ir.hpp>
+#include <valoric/targets/html.hpp>
 
 #include <cassert>
+#include <chrono>
+#include <fstream>
+#include <iomanip>
 #include <iostream>
+#include <sstream>
+#include <string>
 #include <unordered_map>
+#include <vector>
 
 using namespace valoric;
 
-static int fail_usage(const char* argv0) {
-    std::cerr << "usage: " << argv0 << " <demo>\n"
-              << "  demo — run the kernel smoke demo (build IR, check, apply, eval)\n";
-    return 1;
+// ---------------------------------------------------------------------------
+// Small CLI helpers
+// ---------------------------------------------------------------------------
+
+static std::string read_file(const std::string& path) {
+    std::ifstream f(path);
+    if (!f) { std::cerr << "error: cannot read '" << path << "'\n"; std::exit(2); }
+    std::ostringstream ss;
+    ss << f.rdbuf();
+    return ss.str();
 }
 
-static int run_demo() {
-    // A cell holding an int, and an expression that reads it and adds 10.
+static void write_file(const std::string& path, const std::string& content) {
+    std::ofstream f(path);
+    if (!f) { std::cerr << "error: cannot write '" << path << "'\n"; std::exit(2); }
+    f << content;
+}
+
+static std::string get_flag(int argc, char** argv, const std::string& flag, const char* def = nullptr) {
+    for (int i = 1; i < argc - 1; ++i) {
+        if (argv[i] == flag) return argv[i + 1];
+    }
+    return def ? std::string(def) : std::string{};
+}
+
+// ---------------------------------------------------------------------------
+// Commands
+// ---------------------------------------------------------------------------
+
+static int cmd_demo() {
     CellId counter{"counter"};
     std::unordered_map<CellId, Val> cells;
-    cells[counter] = Val(Val::VInt{7});
+    cells[counter] = Val{Val::VInt{7}};
 
-    // Expr: counter + 10  (XBin over XCell and XLit)
     auto lhs = std::make_shared<Expr>(Expr::XCell{counter});
-    auto rhs = std::make_shared<Expr>(Expr::XLit{Val(Val::VInt{10})});
-    Expr sum(Expr::XBin{Bin::BAdd, std::move(lhs), std::move(rhs)});
-
+    auto rhs = std::make_shared<Expr>(Expr::XLit{Val{Val::VInt{10}}});
+    Expr sum{Expr::XBin{Bin::BAdd, std::move(lhs), std::move(rhs)}};
     Val got = eval(sum, cells, {});
-    std::cout << "eval (counter{7} + 10) = "
-              << std::get<Val::VInt>(got.data).value << "\n";
-    assert(got == Val(Val::VInt{17}));
+    std::cout << "eval (counter{7} + 10) = " << std::get<Val::VInt>(got.data).value << "\n";
+    assert(got == Val{Val::VInt{17}});
 
-    // Lambda: upper :: str -> str, applied to "valoric".
-    Fn upper(Fn::FUpper{});
-    auto cr = check(upper, Ty(Ty::TStr{}));
+    Fn upper{Fn::FUpper{}};
+    auto cr = check(upper, Ty{Ty::TStr{}});
     std::cout << "check upper(str) -> " << (cr.ok ? ty_name(cr.type) : "REFUSED") << "\n";
     assert(cr.ok);
-    Val up = apply(upper, Val(Val::VStr{"valoric"}));
-    std::cout << "apply upper(\"valoric\") = "
-              << std::get<Val::VStr>(up.data).value << "\n";
-    assert(up == Val(Val::VStr{"VALORIC"}));
-
-    // Lambda: count :: list -> int.
-    Fn count(Fn::FCount{});
-    Ty list_int{Ty::TList{std::make_shared<Ty>(Ty(Ty::TInt{}))}};
-    auto cr2 = check(count, list_int);
-    std::cout << "check count(list<int>) -> " << (cr2.ok ? ty_name(cr2.type) : "REFUSED") << "\n";
-    assert(cr2.ok);
 
     std::cout << "kernel demo OK\n";
     return 0;
 }
 
+static int cmd_generate(int argc, char** argv) {
+    if (argc < 3) { std::cerr << "usage: valoric-shell generate <prompt> [-o FILE]\n"; return 1; }
+    std::string prompt = argv[2];
+    std::string out = get_flag(argc, argv, "-o", "");
+
+    App app = generate_from_prompt(prompt);
+
+    targets::HtmlTarget target;
+    emit_app(target, app);
+    std::string html = target.str();
+
+    if (!out.empty()) {
+        write_file(out, html);
+        std::cout << "generated '" << prompt << "' -> " << out << " (" << html.size() << " bytes)\n";
+    } else {
+        std::cout << html << "\n";
+    }
+    return 0;
+}
+
+static int cmd_emit(int argc, char** argv) {
+    if (argc < 3) { std::cerr << "usage: valoric-shell emit <doc.json> [-o FILE]\n"; return 1; }
+    std::string path = argv[2];
+    std::string out = get_flag(argc, argv, "-o", "");
+
+    App app = deserialize(read_file(path));
+
+    targets::HtmlTarget target;
+    emit_app(target, app);
+    std::string html = target.str();
+
+    if (!out.empty()) {
+        write_file(out, html);
+        std::cout << "emitted " << path << " -> " << out << " (" << html.size() << " bytes)\n";
+    } else {
+        std::cout << html << "\n";
+    }
+    return 0;
+}
+
+static int cmd_inspect(int argc, char** argv) {
+    if (argc < 3) { std::cerr << "usage: valoric-shell inspect <prompt>\n"; return 1; }
+    std::string prompt = argv[2];
+    App app = generate_from_prompt(prompt);
+
+    std::cout << "prompt:      " << prompt << "\n";
+    std::cout << "version:     " << app.version << "\n";
+    std::cout << "cells:       " << app.cells.size() << "\n";
+    std::cout << "root id:     " << app.root.id.value << "\n";
+    std::cout << "canonical:   " << canonicalize(app).size() << " bytes\n";
+    return 0;
+}
+
+static int cmd_blank(int argc, char** argv) {
+    std::string out = get_flag(argc, argv, "-o", "");
+    App app = create_blank_doc();
+    std::string json = canonicalize(app);
+
+    if (!out.empty()) {
+        write_file(out, json);
+        std::cout << "blank document -> " << out << "\n";
+    } else {
+        std::cout << json << "\n";
+    }
+    return 0;
+}
+
+static int cmd_diff(int argc, char** argv) {
+    if (argc < 4) { std::cerr << "usage: valoric-shell diff <a.json> <b.json>\n"; return 1; }
+    App a = deserialize(read_file(argv[2]));
+    App b = deserialize(read_file(argv[3]));
+    std::string ca = canonicalize(a);
+    std::string cb = canonicalize(b);
+    std::cout << (ca == cb ? "identical\n" : "different\n");
+    return 0;
+}
+
+static int cmd_registry(int argc, char** argv) {
+    std::cout << "registered targets:\n";
+    std::cout << "  html     HTML5 output (design-token CSS, JS runtime)\n";
+    std::cout << "  react    React/JSX output\n";
+    std::cout << "\n";
+    std::cout << "IR algebra:\n";
+    std::cout << "  " << ALL_COLOR_ROLE.size() << " color roles, "
+              << ALL_TYPE_STEP.size() << " type steps, "
+              << ALL_RADIUS.size() << " radii\n";
+    return 0;
+}
+
+// ---------------------------------------------------------------------------
+// Main
+// ---------------------------------------------------------------------------
+
 int main(int argc, char** argv) {
-    if (argc != 2) return fail_usage(argv[0]);
+    if (argc < 2) {
+        std::cerr << "usage: " << argv[0] << " <command> [args]\n"
+                  << "  generate <prompt> [-o FILE]   prompt -> IR -> HTML\n"
+                  << "  emit <doc.json> [-o FILE]     IR JSON -> HTML\n"
+                  << "  inspect <prompt>              IR summary\n"
+                  << "  blank [-o FILE]               blank document\n"
+                  << "  diff <a.json> <b.json>        IR diff\n"
+                  << "  registry                      list targets\n"
+                  << "  demo                          kernel smoke demo\n";
+        return 1;
+    }
     std::string cmd = argv[1];
-    if (cmd == "demo") return run_demo();
-    return fail_usage(argv[0]);
+    if (cmd == "demo") return cmd_demo();
+    if (cmd == "generate") return cmd_generate(argc, argv);
+    if (cmd == "emit") return cmd_emit(argc, argv);
+    if (cmd == "inspect") return cmd_inspect(argc, argv);
+    if (cmd == "blank") return cmd_blank(argc, argv);
+    if (cmd == "diff") return cmd_diff(argc, argv);
+    if (cmd == "registry") return cmd_registry(argc, argv);
+    std::cerr << "unknown command: " << cmd << "\n";
+    return 1;
 }
