@@ -1,0 +1,19 @@
+{
+  "name": "valoric-cpp",
+  "version": "0.0.0-semantically-released",
+  "private": true,
+  "description": "Valoric C++ — faithful C++20 port of the Valoric kernel. Typed IR, pure evaluator, canonical serialization, design-token algebra, target-agnostic emit.",
+  "license": "UNLICENSED",
+  "scripts": {
+    "build": "cmake -S . -B build && cmake --build build",
+    "test": "cd build && ctest --output-on-failure"
+  },
+  "release": {
+    "branches": ["main"],
+    "plugins": [
+      "@semantic-release/commit-analyzer",
+      "@semantic-release/release-notes-generator",
+      "@semantic-release/github"
+    ]
+  }
+}
