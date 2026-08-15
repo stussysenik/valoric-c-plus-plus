@@ -38,6 +38,10 @@ add_executable(test_html tests/test_html.cpp)
 target_link_libraries(test_html PRIVATE valoric)
 add_test(NAME test_html COMMAND test_html)
 
+add_executable(test_react tests/test_react.cpp)
+target_link_libraries(test_react PRIVATE valoric)
+add_test(NAME test_react COMMAND test_react)
+
 add_executable(test_gen tests/test_gen.cpp)
 target_link_libraries(test_gen PRIVATE valoric)
 add_test(NAME test_gen COMMAND test_gen)
@@ -59,13 +63,9 @@ if(Slint_FOUND)
     set_target_properties(valoric-slint PROPERTIES
         BUILD_RPATH "${Slint_DIR}/../.."
         INSTALL_RPATH "${Slint_DIR}/../..")
-    # The GUI needs a display server — only add it as a test when one is available.
-    if(DEFINED ENV{DISPLAY} OR APPLE)
-        add_test(NAME valoric-slint COMMAND valoric-slint)
-        set_tests_properties(valoric-slint PROPERTIES
-            ENVIRONMENT "SLINT_DIR=${Slint_DIR}/../.."
-            WILL_FAIL TRUE) # expected to fail in headless CI (no display)
-    endif()
+    # The GUI needs a display server. It is NOT added to ctest automatically
+    # because headless environments (no display) will bus-error at window
+    # creation. Run it manually: ./build/valoric-slint
 else()
     message(STATUS "Slint not found — skipping valoric-slint target. Set Slint_DIR to build the GUI.")
 endif()
