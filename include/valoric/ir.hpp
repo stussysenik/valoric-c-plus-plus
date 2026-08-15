@@ -391,6 +391,7 @@ public:
         };
     std::variant<NStack, NText, NButton, NInput, NEach, NImg, NGrid, NScreen, NCheckout> data;
 
+    NodeKind() : data(NStack{Dir::DV, SpaceRank::Between, {}}) {}
     explicit NodeKind(NStack v) : data(std::move(v)) {}
     explicit NodeKind(NText v) : data(std::move(v)) {}
     explicit NodeKind(NButton v) : data(std::move(v)) {}
@@ -785,7 +786,21 @@ inline Val eval(const Expr& expr,
 // ---------------------------------------------------------------------------
 
 inline bool eq_ty(const Ty& a, const Ty& b) {
-    return a == b;
+    return std::visit([&](const auto& va) -> bool {
+        using T = std::decay_t<decltype(va)>;
+        if constexpr (std::is_same_v<T, Ty::TInt> || std::is_same_v<T, Ty::TStr> || std::is_same_v<T, Ty::TBool>) {
+            return a.data.index() == b.data.index();
+        } else if constexpr (std::is_same_v<T, Ty::TList>) {
+            auto* lb = std::get_if<Ty::TList>(&b.data);
+            return lb && eq_ty(*va.elem, *lb->elem);
+        } else { // TRec
+            auto* rb = std::get_if<Ty::TRec>(&b.data);
+            if (!rb || va.fields.size() != rb->fields.size()) return false;
+            for (size_t i = 0; i < va.fields.size(); ++i)
+                if (!(va.fields[i].name == rb->fields[i].name && eq_ty(va.fields[i].type, rb->fields[i].type))) return false;
+            return true;
+        }
+    }, a.data);
 }
 
 inline bool eq_at(const Val& a, const Val& b, size_t d) {

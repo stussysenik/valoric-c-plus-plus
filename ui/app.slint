@@ -1,0 +1,149 @@
+// app.slint — the Slint UI for the Valoric C++ desktop app.
+//
+// Slint is a declarative GUI toolkit (like Qt Quick/QML) that compiles to
+// native code and WebAssembly. This file defines the UI layout:
+// - A canvas area (renders the IR node graph)
+// - A property panel (edits selected node properties)
+// - A toolbar (view toggles, template loader)
+// - A 3D viewport (renders the Three.js scene via OpenGL)
+
+export component AppWindow inherits Window {
+    title: "Valoric — 3D Product Generator";
+    preferred-width: 1280px;
+    preferred-height: 800px;
+
+    // The current view mode: 2D canvas, 3D viewport, or code editor
+    in-out property <string> viewMode: "visual";
+    in-out property <string> status: "Ready";
+
+    // The IR document (serialized as JSON string)
+    in-out property <string> irDocument: "";
+
+    callback load-template(string);
+    callback generate(string);
+    callback connect-blender();
+    callback export-gltf();
+
+    VerticalLayout {
+        // Toolbar
+        HorizontalLayout {
+            height: 40px;
+            padding: 4px;
+            spacing: 8px;
+
+            Text { text: "Valoric"; font-weight: 700; font-size: 16px; }
+            Text { text: "|"; color: #ccc; }
+
+            // View mode toggles
+            button-view := TouchArea {
+                child: Rectangle {
+                    background: root.viewMode == "visual" ? #edf5ff : transparent;
+                    border-radius: 4px;
+                    Text { text: "Visual"; color: root.viewMode == "visual" ? #0d82f5 : #575757; }
+                }
+                width: 60px;
+                height: 32px;
+                clicked => { root.viewMode = "visual"; }
+            }
+
+            button-3d := TouchArea {
+                child: Rectangle {
+                    background: root.viewMode == "3d" ? #edf5ff : transparent;
+                    border-radius: 4px;
+                    Text { text: "3D"; color: root.viewMode == "3d" ? #0d82f5 : #575757; }
+                }
+                width: 60px;
+                height: 32px;
+                clicked => { root.viewMode = "3d"; }
+            }
+
+            Text { text: "|"; color: #ccc; }
+
+            // Template buttons
+            TouchArea {
+                child: Rectangle {
+                    background: transparent;
+                    border-radius: 4px;
+                    Text { text: "Counter"; }
+                }
+                width: 70px;
+                height: 32px;
+                clicked => { root.load-template("counter"); }
+            }
+
+            TouchArea {
+                child: Rectangle {
+                    background: transparent;
+                    border-radius: 4px;
+                    Text { text: "Surface"; }
+                }
+                width: 70px;
+                height: 32px;
+                clicked => { root.load-template("surface"); }
+            }
+
+            Text { text: "|"; color: #ccc; }
+
+            // Blender connection
+            TouchArea {
+                child: Rectangle {
+                    background: transparent;
+                    border-radius: 4px;
+                    Text { text: "Connect Blender"; }
+                }
+                width: 120px;
+                height: 32px;
+                clicked => { root.connect-blender(); }
+            }
+
+            TouchArea {
+                child: Rectangle {
+                    background: transparent;
+                    border-radius: 4px;
+                    Text { text: "Export glTF"; }
+                }
+                width: 90px;
+                height: 32px;
+                clicked => { root.export-gltf(); }
+            }
+
+            Text { text: "|"; color: #ccc; horizontal-stretch: 1; }
+
+            // Status
+            Text { text: root.status; color: #8c8c8c; font-size: 12px; }
+        }
+
+        // Main content area
+        HorizontalLayout {
+            spacing: 0px;
+
+            // Canvas / 3D viewport
+            Rectangle {
+                background: root.viewMode == "3d" ? #1a1a1a : #f5f5f5;
+                border-root: 1px solid #e0e0e0;
+
+                // In 3D mode, this embeds an OpenGL viewport (rendered by Three.js).
+                // In 2D mode, this renders the IR node graph via Skia.
+                @children
+            }
+
+            // Property panel
+            Rectangle {
+                width: 280px;
+                background: #ffffff;
+                border-left: 1px solid #e0e0e0;
+
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 8px;
+
+                    Text { text: "Properties"; font-weight: 600; font-size: 14px; }
+                    Text { text: "Select a node to edit its properties."; color: #8c8c8c; font-size: 12px; }
+
+                    // Dynamic property fields would be generated here
+                    // based on the selected node type.
+                }
+            }
+        }
+    }
+}
