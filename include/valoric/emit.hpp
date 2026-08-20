@@ -88,6 +88,12 @@ public:
         return "/* action */";
     }
 
+    // --- Multi-file output (Next.js project, etc.) ---
+    // Returns additional files to write alongside the main output. Default: none.
+    // The first entry's path is the main file; subsequent entries are supporting
+    // files (layout, manifest, ...) written relative to the output directory.
+    virtual std::vector<std::pair<std::string, std::string>> files() const { return {}; }
+
     // --- Utilities ---
     virtual std::string indent_str(const EmitContext& ctx) {
         return std::string(ctx.indent * 2, ' ');

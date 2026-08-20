@@ -46,6 +46,34 @@ add_executable(test_gen tests/test_gen.cpp)
 target_link_libraries(test_gen PRIVATE valoric)
 add_test(NAME test_gen COMMAND test_gen)
 
+add_executable(test_anim tests/test_anim.cpp)
+target_link_libraries(test_anim PRIVATE valoric)
+add_test(NAME test_anim COMMAND test_anim)
+
+add_executable(test_sect tests/test_sect.cpp)
+target_link_libraries(test_sect PRIVATE valoric)
+add_test(NAME test_sect COMMAND test_sect)
+
+add_executable(test_vue tests/test_vue.cpp)
+target_link_libraries(test_vue PRIVATE valoric)
+add_test(NAME test_vue COMMAND test_vue)
+
+add_executable(test_svelte tests/test_svelte.cpp)
+target_link_libraries(test_svelte PRIVATE valoric)
+add_test(NAME test_svelte COMMAND test_svelte)
+
+add_executable(test_morph tests/test_morph.cpp)
+target_link_libraries(test_morph PRIVATE valoric)
+add_test(NAME test_morph COMMAND test_morph)
+
+add_executable(test_next tests/test_next.cpp)
+target_link_libraries(test_next PRIVATE valoric)
+add_test(NAME test_next COMMAND test_next)
+
+add_executable(test_lit tests/test_lit.cpp)
+target_link_libraries(test_lit PRIVATE valoric)
+add_test(NAME test_lit COMMAND test_lit)
+
 # Slint GUI (optional — requires Slint to be installed)
 # Point Slint_DIR to the SDK's lib/cmake/Slint when configuring, e.g.:
 #   cmake -S . -B build -DSlint_DIR=$HOME/slint-sdk/Slint-cpp-1.17.1-Darwin-arm64/lib/cmake/Slint

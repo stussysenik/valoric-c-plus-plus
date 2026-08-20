@@ -21,6 +21,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <deque>
 #include <variant>
 #include <vector>
 
@@ -426,14 +427,168 @@ struct Node {
     Role role;
 };
 
+// Forward: App's copy constructor rebuilds the child_kinds ownership pool, so
+// clone_subtree must be visible at the point where the copy is defined.
+inline NodeKind* clone_subtree(const NodeKind& k, std::deque<NodeKind>& pool);
+
 struct App {
     int64_t version = 0; // schema version; exactly 0
     std::vector<Cell> cells;
     std::vector<EdgeData> edges;
     Node root;
     std::optional<CellId> clock; // time is a value, never a service
-    std::vector<NodeKind> child_kinds; // owns ChildEntry.kind pointers
+    std::deque<NodeKind> child_kinds; // owns ChildEntry.kind pointers
+
+    // ChildEntry.kind points into child_kinds. A default copy would duplicate
+    // the pointers but not the deque storage they reference, so every copy
+    // must rebuild the deque and repoint. Deque storage moves without
+    // invalidating pointers, so the default move is correct.
+    App() = default;
+    App(const App& o) : version(o.version), cells(o.cells), edges(o.edges), clock(o.clock) {
+        NodeKind* rp = clone_subtree(o.root.kind, child_kinds);
+        root.id = o.root.id;
+        root.style = o.root.style;
+        root.role = o.root.role;
+        root.kind = *rp;
+    }
+    App(App&&) = default;
+    App& operator=(const App& o) {
+        if (this != &o) {
+            version = o.version;
+            cells = o.cells;
+            edges = o.edges;
+            clock = o.clock;
+            child_kinds.clear();
+            NodeKind* rp = clone_subtree(o.root.kind, child_kinds);
+            root.id = o.root.id;
+            root.style = o.root.style;
+            root.role = o.root.role;
+            root.kind = *rp;
+        }
+        return *this;
+    }
+    App& operator=(App&&) = default;
 };
+
+// ---------------------------------------------------------------------------
+// Fractional position algebra. Positions are strings over a 36-char alphabet
+// (0-9a-z) read as a base-36 fraction in [0,1). Lexicographic order equals
+// numeric order, so a sorted(pos) gives child order. "" is 0 when it is the
+// lower bound and 1 (i.e. past-end) when it is the upper bound.
+// ---------------------------------------------------------------------------
+
+inline int pos_char_val(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'z') return 10 + (c - 'a');
+    return 0;
+}
+inline char pos_val_char(int v) {
+    if (v < 10) return static_cast<char>('0' + v);
+    return static_cast<char>('a' + (v - 10));
+}
+
+// Returns a position string strictly between a and b (value(a) < value(ret) < value(b)).
+// a == "" represents 0; b == "" represents 1. Both non-empty is the common case.
+inline std::string pos_mid(std::string_view a, std::string_view b) {
+    size_t na = a.size(), nb = b.size();
+    size_t n = std::max(na, nb);
+    std::string out;
+    bool tight_low = true, tight_high = true;
+    for (size_t i = 0; i <= n; ++i) {
+        int lo = (tight_low && i < na) ? pos_char_val(a[i]) : 0;
+        int hi = (tight_high && i < nb) ? pos_char_val(b[i]) : 35;
+        if (hi - lo >= 2) {
+            out += pos_val_char((lo + hi) / 2);
+            return out;
+        }
+        // No room at this digit: commit to lo and go deeper.
+        out += pos_val_char(lo);
+        if (tight_low && i >= na) tight_low = false;
+        if (tight_high && i >= nb) tight_high = false;
+    }
+    return out;
+}
+
+// n evenly-spaced positions across (0,1), in ascending order.
+inline std::vector<std::string> pos_spread(size_t n) {
+    std::vector<std::string> out;
+    out.reserve(n);
+    std::string lo;
+    for (size_t i = 0; i < n; ++i) {
+        std::string m = pos_mid(lo, "");
+        out.push_back(m);
+        lo = std::move(m);
+    }
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// Deep copy helpers — used by section welding (sect.hpp). The IR stores
+// ChildEntry.kind as a pointer into App.child_kinds to avoid copying large
+// subtrees during gen. Copying an app must rebuild that ownership pool so the
+// new tree's pointers remain valid for the copy's lifetime.
+//
+// clone_subtree recursively copies a NodeKind and all descendants into the
+// pool, returning a pointer to the pool entry that owns the result.
+// ---------------------------------------------------------------------------
+
+inline NodeKind* clone_subtree(const NodeKind& k, std::deque<NodeKind>& pool);
+
+inline ChildEntry clone_child(const ChildEntry& e, std::deque<NodeKind>& pool) {
+    ChildEntry c{e.id, e.pos, e.kind ? clone_subtree(*e.kind, pool) : nullptr,
+                 e.style, e.role, e.x, e.y, e.w, e.h};
+    return c;
+}
+
+inline NodeKind* clone_subtree(const NodeKind& k, std::deque<NodeKind>& pool) {
+    NodeKind copied = std::visit([&](const auto& v) -> NodeKind {
+        using T = std::decay_t<decltype(v)>;
+        if constexpr (std::is_same_v<T, NodeKind::NStack>) {
+            std::vector<ChildEntry> kids;
+            kids.reserve(v.children.size());
+            for (const auto& ch : v.children) kids.push_back(clone_child(ch, pool));
+            return NodeKind{NodeKind::NStack{v.dir, v.rank, std::move(kids)}};
+        } else if constexpr (std::is_same_v<T, NodeKind::NEach>) {
+            std::vector<ChildEntry> kids;
+            kids.reserve(v.children.size());
+            for (const auto& ch : v.children) kids.push_back(clone_child(ch, pool));
+            return NodeKind{NodeKind::NEach{v.cell, std::move(kids)}};
+        } else if constexpr (std::is_same_v<T, NodeKind::NGrid>) {
+            std::vector<ChildEntry> kids;
+            kids.reserve(v.children.size());
+            for (const auto& ch : v.children) kids.push_back(clone_child(ch, pool));
+            return NodeKind{NodeKind::NGrid{v.cols, v.rank, std::move(kids)}};
+        } else if constexpr (std::is_same_v<T, NodeKind::NScreen>) {
+            std::vector<ChildEntry> kids;
+            kids.reserve(v.children.size());
+            for (const auto& ch : v.children) kids.push_back(clone_child(ch, pool));
+            return NodeKind{NodeKind::NScreen{v.cell, std::move(kids)}};
+        } else {
+            return NodeKind{v}; // leaf variants copy by value
+        }
+    }, k.data);
+    pool.push_back(std::move(copied));
+    return &pool.back();
+}
+
+// Deep copy an entire app. The child_kinds pool is rebuilt so every
+// ChildEntry.kind pointer in the copy points into the copy's own pool.
+inline App copy_app(const App& a) {
+    App out;
+    out.version = a.version;
+    out.cells = a.cells;
+    out.edges = a.edges;
+    out.clock = a.clock;
+    out.root.id = a.root.id;
+    out.root.style = a.root.style;
+    out.root.role = a.root.role;
+    // Clone the root subtree into the pool; copy its value into the root.
+    // ChildEntry.kind pointers inside remain valid because they point at
+    // entries in out.child_kinds, which is stable for out's lifetime.
+    NodeKind* root_ptr = clone_subtree(a.root.kind, out.child_kinds);
+    out.root.kind = *root_ptr;
+    return out;
+}
 
 // ---------------------------------------------------------------------------
 // Constants

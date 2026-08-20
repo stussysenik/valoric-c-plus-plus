@@ -1,15 +1,8 @@
-// targets/html.hpp — the HTML output target.
+// targets/html.hpp — the HTML5 output target.
 //
-// Faithful port of the Rust kernel's HTML emitter. Maps the closed design-token
-// algebra to CSS custom properties (var() refs), emits semantic HTML5, and
-// generates a small JavaScript runtime for actions. The same IR document that
-// the React target consumes is rendered here to a standalone .html file.
-//
-// The token ladder (ink-30, paper-0, space-rank-*, type-step-*, etc.) is
-// emitted once as :root custom properties. Each node's Style is emitted as a
-// class that references those variables — no inline pixel values, no random
-// CSS strings. The generated code looks like it was written by an enterprise
-// developer using a structured company framework.
+// Emits a standalone .html file with a CSS token ladder in :root and a
+// minimal JS runtime. The closed design-token algebra is rendered as CSS
+// custom properties — no inline pixel literals except the ladder itself.
 
 #pragma once
 
@@ -140,11 +133,99 @@ inline const char* measure_css(Measure m) {
 // ---------------------------------------------------------------------------
 
 class HtmlTarget : public StringTarget {
+private:
+    std::set<std::string> used_actions_;
+
+    // Indentation: ctx.indent starts at 0 for the root node, but the root
+    // sits inside <div id="app"> (2 spaces). So we offset by one level.
+    static std::string ind(const EmitContext& ctx) {
+        return std::string((ctx.indent + 1) * 2, ' ');
+    }
+
+    // Emit the CSS token ladder as :root custom properties.
+    void emit_token_ladder() {
+        writeln("    :root {");
+        for (auto r : ALL_COLOR_ROLE)
+            writeln("      --" + std::string(role_name(r)) + ":" + std::string(role_hex(r)) + ";");
+        for (auto t : ALL_TYPE_STEP)
+            writeln("      --step-" + std::string(step_name(t)) + ":" + std::string(step_css(t)) + ";");
+        for (auto r : ALL_RADIUS)
+            writeln("      --radius-" + std::string(radius_name(r)) + ":" + std::string(radius_css(r)) + ";");
+        writeln("    }");
+        writeln("    * { box-sizing: border-box; margin: 0; padding: 0; }");
+        writeln("    body { font-family: system-ui, sans-serif; }");
+    }
+
+    // Emit the minimal JS runtime — only the functions the document uses.
+    void emit_runtime_js() {
+        writeln("      var _cells = {};");
+        if (used_actions_.count("incr"))
+            writeln("      function valoric_incr(id){ _cells[id]=(_cells[id]||0)+1; document.dispatchEvent(new CustomEvent('valoric:change')); }");
+        if (used_actions_.count("set"))
+            writeln("      function valoric_set(id,v){ _cells[id]=v; document.dispatchEvent(new CustomEvent('valoric:change')); }");
+        if (used_actions_.count("toggle"))
+            writeln("      function valoric_toggle(id){ _cells[id]=!_cells[id]; document.dispatchEvent(new CustomEvent('valoric:change')); }");
+    }
+
+    // Build a CSS class name from a node's role + step.
+    static std::string class_for(const Node& node) {
+        std::string c = "v-role-";
+        c += node.role == Role::RHead ? "head" :
+             node.role == Role::RSub ? "sub" :
+             node.role == Role::RBody ? "body" :
+             node.role == Role::RNote ? "note" :
+             node.role == Role::RNav ? "nav" :
+             node.role == Role::RItem ? "item" :
+             node.role == Role::RMedia ? "media" :
+             node.role == Role::RVal ? "val" : "none";
+        if (node.style.step) c += " v-size-" + std::string(step_name(*node.style.step));
+        return c;
+    }
+
+    // Convert a Style to an inline CSS string (only the set properties).
+    static std::string inline_style(const Style& s) {
+        std::string out;
+        if (s.align)   out += "text-align:" + std::string(align_name(*s.align)) + ";";
+        if (s.bg)      out += "background:" + paint_css(*s.bg) + ";";
+        if (s.fg)      out += "color:" + paint_css(*s.fg) + ";";
+        if (s.border)  out += "border:1px solid " + paint_css(s.border->p) + ";";
+        if (s.family)  out += "font-family:" + std::string(family_css(*s.family)) + ";";
+        if (s.weight)  out += "font-weight:" + std::string(weight_css(*s.weight)) + ";";
+        if (s.step)    out += "font-size:" + std::string(step_css(*s.step)) + ";";
+        if (s.radius)  out += "border-radius:" + std::string(radius_css(*s.radius)) + ";";
+        if (s.pad)     out += "padding:" + std::string(rank_css(*s.pad)) + ";";
+        if (s.measure) out += "max-width:" + std::string(measure_css(*s.measure)) + ";";
+        return out;
+    }
+
+    static std::string val_to_js(const Val& v) {
+        return std::visit([](const auto& x) -> std::string {
+            using T = std::decay_t<decltype(x)>;
+            if constexpr (std::is_same_v<T, Val::VInt>)  return std::to_string(x.value);
+            else if constexpr (std::is_same_v<T, Val::VStr>)  return "'" + x.value + "'";
+            else if constexpr (std::is_same_v<T, Val::VBool>) return x.value ? "true" : "false";
+            else return "null";
+        }, v.data);
+    }
+
+    static std::string escape_html(const std::string& s) {
+        std::string out;
+        for (char c : s) {
+            switch (c) {
+                case '&': out += "&amp;"; break;
+                case '<': out += "&lt;"; break;
+                case '>': out += "&gt;"; break;
+                case '"': out += "&quot;"; break;
+                default: out += c;
+            }
+        }
+        return out;
+    }
+
 public:
     std::string str() const { return buffer_.str(); }
 
     void begin_document(const EmitContext& ctx) override {
-        // Emit the CSS token ladder once.
         writeln("<!DOCTYPE html>");
         writeln("<html lang=\"en\">");
         writeln("<head>");
@@ -259,95 +340,6 @@ public:
                 return "valoric_noop()";
             }
         }, action.data);
-    }
-
-private:
-    std::set<std::string> used_actions_;
-
-    // Indentation: ctx.indent starts at 0 for the root node, but the root
-    // sits inside <div id="app"> (2 spaces). So we offset by one level.
-    static std::string ind(const EmitContext& ctx) {
-        return std::string((ctx.indent + 1) * 2, ' ');
-    }
-
-    // Emit the CSS token ladder as :root custom properties.
-    void emit_token_ladder() {
-        writeln("    :root {");
-        for (auto r : ALL_COLOR_ROLE)
-            writeln("      --" + std::string(role_name(r)) + ":" + std::string(role_hex(r)) + ";");
-        for (auto t : ALL_TYPE_STEP)
-            writeln("      --step-" + std::string(step_name(t)) + ":" + std::string(step_css(t)) + ";");
-        for (auto r : ALL_RADIUS)
-            writeln("      --radius-" + std::string(radius_name(r)) + ":" + std::string(radius_css(r)) + ";");
-        writeln("    }");
-        writeln("    * { box-sizing: border-box; margin: 0; padding: 0; }");
-        writeln("    body { font-family: system-ui, sans-serif; }");
-    }
-
-    // Emit the minimal JS runtime — only the functions the document uses.
-    void emit_runtime_js() {
-        writeln("      var _cells = {};");
-        if (used_actions_.count("incr"))
-            writeln("      function valoric_incr(id){ _cells[id]=(_cells[id]||0)+1; document.dispatchEvent(new CustomEvent('valoric:change')); }");
-        if (used_actions_.count("set"))
-            writeln("      function valoric_set(id,v){ _cells[id]=v; document.dispatchEvent(new CustomEvent('valoric:change')); }");
-        if (used_actions_.count("toggle"))
-            writeln("      function valoric_toggle(id){ _cells[id]=!_cells[id]; document.dispatchEvent(new CustomEvent('valoric:change')); }");
-    }
-
-    // Build a CSS class name from a node's role + step.
-    static std::string class_for(const Node& node) {
-        std::string c = "v-role-";
-        c += node.role == Role::RHead ? "head" :
-             node.role == Role::RSub ? "sub" :
-             node.role == Role::RBody ? "body" :
-             node.role == Role::RNote ? "note" :
-             node.role == Role::RNav ? "nav" :
-             node.role == Role::RItem ? "item" :
-             node.role == Role::RMedia ? "media" :
-             node.role == Role::RVal ? "val" : "none";
-        if (node.style.step) c += " v-size-" + std::string(step_name(*node.style.step));
-        return c;
-    }
-
-    // Convert a Style to an inline CSS string (only the set properties).
-    static std::string inline_style(const Style& s) {
-        std::string out;
-        if (s.align)   out += "text-align:" + std::string(align_name(*s.align)) + ";";
-        if (s.bg)      out += "background:" + paint_css(*s.bg) + ";";
-        if (s.fg)      out += "color:" + paint_css(*s.fg) + ";";
-        if (s.border)  out += "border:1px solid " + paint_css(s.border->p) + ";";
-        if (s.family)  out += "font-family:" + std::string(family_css(*s.family)) + ";";
-        if (s.weight)  out += "font-weight:" + std::string(weight_css(*s.weight)) + ";";
-        if (s.step)    out += "font-size:" + std::string(step_css(*s.step)) + ";";
-        if (s.radius)  out += "border-radius:" + std::string(radius_css(*s.radius)) + ";";
-        if (s.pad)     out += "padding:" + std::string(rank_css(*s.pad)) + ";";
-        if (s.measure) out += "max-width:" + std::string(measure_css(*s.measure)) + ";";
-        return out;
-    }
-
-    static std::string val_to_js(const Val& v) {
-        return std::visit([](const auto& x) -> std::string {
-            using T = std::decay_t<decltype(x)>;
-            if constexpr (std::is_same_v<T, Val::VInt>)  return std::to_string(x.value);
-            else if constexpr (std::is_same_v<T, Val::VStr>)  return "'" + x.value + "'";
-            else if constexpr (std::is_same_v<T, Val::VBool>) return x.value ? "true" : "false";
-            else return "null";
-        }, v.data);
-    }
-
-    static std::string escape_html(const std::string& s) {
-        std::string out;
-        for (char c : s) {
-            switch (c) {
-                case '&': out += "&amp;"; break;
-                case '<': out += "&lt;"; break;
-                case '>': out += "&gt;"; break;
-                case '"': out += "&quot;"; break;
-                default: out += c;
-            }
-        }
-        return out;
     }
 };
 

@@ -8,7 +8,7 @@ Behavior parity against it is the primary gate.
 
 ## Semantic Release Goal: v0.1.0 — The Headless Compiler
 
-Status: **IMPLEMENTED** (HTML target done; React target in progress)
+Status: **IMPLEMENTED** — v0.1.0 headless compiler complete (HTML + React targets, CLI wired)
 
 ### What's shipped
 
@@ -23,7 +23,7 @@ Status: **IMPLEMENTED** (HTML target done; React target in progress)
 | Gen pipeline | `include/valoric/gen.hpp` | `test_gen` | ✅ |
 | CLI shell | `src/shell.cpp` | (manual) | ✅ |
 | Slint GUI | `ui/app.slint` + `src/shell_slint.cpp` | (needs display) | ✅ |
-| React target | `include/valoric/targets/react.hpp` | `test_react` | 🔄 |
+| React target | `include/valoric/targets/react.hpp` | `test_react` | ✅ |
 
 ### Success criteria (from proposal.md)
 
@@ -32,6 +32,6 @@ Status: **IMPLEMENTED** (HTML target done; React target in progress)
 - ✅ `./valoric-shell emit doc.json -o out.html` round-trips IR through JSON
 - ✅ `./valoric-shell registry` lists the `html` target
 - ✅ `./test_valoric` exits 0 — every test suite passes
-- 🔄 React target (in progress)
+- ✅ React target — wired into CLI via `--target react`
 
 See `changes/cpp-kernel/proposal.md` for the full scope.
